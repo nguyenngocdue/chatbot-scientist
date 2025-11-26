@@ -18,6 +18,8 @@ import { useTheme } from "next-themes";
 import { extractMCPToolId } from "lib/ai/mcp/mcp-tool-id";
 import { callMcpToolByServerNameAction } from "@/app/api/mcp/actions";
 import { appStore } from "@/app/store";
+import { executePythonCode } from "@/lib/ai/tools/code/python-executor";
+import { executeJavaScriptCode } from "@/lib/ai/tools/code/js-executor";
 
 export const OPENAI_VOICE = {
   Alloy: "alloy",
@@ -77,8 +79,11 @@ const createUIMessage = (m: {
 };
 
 export function useOpenAIVoiceChat(props?: VoiceChatOptions): VoiceChatSession {
-  const { model = "gpt-4o-realtime-preview", voice = OPENAI_VOICE.Ash } =
-    props || {};
+  const {
+    model = "gpt-4o-realtime-preview-2024-12-17",
+    voice = OPENAI_VOICE.Ash,
+    toolMentions = [],
+  } = props || {};
 
   const [isUserSpeaking, setIsUserSpeaking] = useState(false);
   const [isAssistantSpeaking, setIsAssistantSpeaking] = useState(false);
@@ -200,9 +205,21 @@ export function useOpenAIVoiceChat(props?: VoiceChatOptions): VoiceChatSession {
             setTheme(toolArgs?.theme);
             break;
           case "endConversation":
-            await stop();
+            // Stop will be handled by the voice chat component
+            // Just close the connection here
+            if (dataChannel.current) {
+              dataChannel.current.close();
+              dataChannel.current = null;
+            }
+            if (peerConnection.current) {
+              peerConnection.current.close();
+              peerConnection.current = null;
+            }
             setError(null);
             setMessages([]);
+            setIsActive(false);
+            setIsListening(false);
+            setIsLoading(false);
             appStore.setState((prev) => ({
               voiceChat: {
                 ...prev.voiceChat,
@@ -210,8 +227,77 @@ export function useOpenAIVoiceChat(props?: VoiceChatOptions): VoiceChatSession {
                 isOpen: false,
               },
             }));
+            return; // Early return, no need to send response
+          case "listAvailableMcpTools":
+            const mcpToolsList = toolMentions
+              .filter((m) => m.type === "mcpTool")
+              .map((m) => ({
+                serverName: m.serverName,
+                toolName: m.name,
+                description: m.description,
+              }));
+            toolResult = {
+              availableTools: mcpToolsList,
+              totalCount: mcpToolsList.length,
+            };
+            break;
+          case "executeCode":
+            try {
+              if (toolArgs.language === "python") {
+                toolResult = await executePythonCode(toolArgs.code);
+              } else if (toolArgs.language === "javascript") {
+                toolResult = await executeJavaScriptCode(toolArgs.code);
+              } else {
+                toolResult = {
+                  success: false,
+                  error: `Unsupported language: ${toolArgs.language}`,
+                };
+              }
+            } catch (error) {
+              toolResult = {
+                success: false,
+                error:
+                  error instanceof Error
+                    ? error.message
+                    : "Code execution failed",
+              };
+            }
+            break;
+          case "createDataVisualization":
+            try {
+              toolResult = {
+                success: true,
+                visualization: {
+                  title: toolArgs.title,
+                  chartType: toolArgs.chartType,
+                  data: toolArgs.data,
+                  options: toolArgs.options,
+                },
+                message: "Data visualization created successfully",
+              };
+            } catch (error) {
+              toolResult = {
+                success: false,
+                error:
+                  error instanceof Error
+                    ? error.message
+                    : "Failed to create visualization",
+              };
+            }
             break;
         }
+      } else if (toolName.startsWith("app_")) {
+        // Handle APP_DEFAULT_TOOL_KIT tools
+        const actualToolName = toolName.replace("app_", "");
+
+        // These tools need to be executed client-side
+        // Store the tool call to be rendered in the UI
+        toolResult = {
+          success: true,
+          toolName: actualToolName,
+          arguments: toolArgs,
+          message: `Tool ${actualToolName} executed`,
+        };
       } else {
         const toolId = extractMCPToolId(toolName);
 
@@ -252,7 +338,7 @@ export function useOpenAIVoiceChat(props?: VoiceChatOptions): VoiceChatSession {
       dataChannel.current?.send(JSON.stringify({ type: "response.create" }));
       dataChannel.current?.send(JSON.stringify({ type: "response.create" }));
     },
-    [updateUIMessage],
+    [updateUIMessage, toolMentions, startListening, stopListening, setTheme],
   );
 
   const handleServerEvent = useCallback(

@@ -55,4 +55,88 @@ export const DEFAULT_VOICE_TOOLS = [
       required: [],
     },
   },
+  {
+    type: "function",
+    name: "listAvailableMcpTools",
+    description:
+      "List all available MCP (Model Context Protocol) tools that can be executed. Use this to discover what MCP tools are available before calling them.",
+    parameters: {
+      type: "object",
+      properties: {},
+      required: [],
+    },
+  },
+  {
+    type: "function",
+    name: "executeCode",
+    description:
+      "Execute JavaScript or Python code and return the result. Use this when the user asks to generate, run, or test code. The code will be executed in a secure environment and the output will be returned.",
+    parameters: {
+      type: "object",
+      properties: {
+        code: {
+          type: "string",
+          description: "The code to execute",
+        },
+        language: {
+          type: "string",
+          enum: ["javascript", "python"],
+          description: "The programming language of the code",
+        },
+      },
+      required: ["code", "language"],
+    },
+  },
+  {
+    type: "function",
+    name: "createDataVisualization",
+    description:
+      "Create a data visualization (chart/graph) for the user. Use this when analyzing data, showing trends, or when the user asks for visual representation. Supports various chart types including bar, line, pie, scatter, and area charts.",
+    parameters: {
+      type: "object",
+      properties: {
+        title: {
+          type: "string",
+          description: "Title of the chart",
+        },
+        chartType: {
+          type: "string",
+          enum: ["bar", "line", "pie", "scatter", "area", "radar"],
+          description: "Type of chart to create",
+        },
+        data: {
+          type: "object",
+          description:
+            "Chart data in format: { labels: string[], datasets: [{ label: string, data: number[] }] }",
+          properties: {
+            labels: {
+              type: "array",
+              items: { type: "string" },
+              description: "X-axis labels or categories",
+            },
+            datasets: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  label: { type: "string" },
+                  data: {
+                    type: "array",
+                    items: { type: "number" },
+                  },
+                },
+              },
+              description: "Array of datasets to plot",
+            },
+          },
+        },
+        options: {
+          type: "object",
+          description:
+            "Optional chart configuration (axes labels, legends, etc.)",
+        },
+      },
+      required: ["title", "chartType", "data"],
+    },
+  },
 ];

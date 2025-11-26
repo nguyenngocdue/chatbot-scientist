@@ -833,6 +833,7 @@ export const ToolMessagePart = memo(
           toolCallId,
           output: result,
         });
+        console.log("result", result);
       },
       [addToolResult, toolCallId],
     );
@@ -891,6 +892,7 @@ export const ToolMessagePart = memo(
       }
 
       if (toolName === DefaultToolName.PythonExecution) {
+        console.log(part, part.toolCallId);
         return (
           <CodeExecutor
             part={part}

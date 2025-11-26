@@ -47,6 +47,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "ui/tooltip";
 import { ToolMessagePart } from "./message-parts";
 
 import { EnabledTools, EnabledToolsDropdown } from "./enabled-tools-dropdown";
+import { ToolSelectDropdown } from "./tool-select-dropdown";
 import { appStore } from "@/app/store";
 import { useShallow } from "zustand/shallow";
 import { useTranslations } from "next-intl";
@@ -56,6 +57,13 @@ import { isShortcutEvent, Shortcuts } from "lib/keyboard-shortcuts";
 import { useAgent } from "@/hooks/queries/use-agent";
 import { ChatMention } from "app-types/chat";
 import { Avatar, AvatarFallback, AvatarImage } from "ui/avatar";
+import { CodeExecutionResult } from "./code-execution-result";
+import { DataVisualizationChart } from "./data-visualization-chart";
+import { PieChart } from "./tool-invocation/pie-chart";
+import { BarChart } from "./tool-invocation/bar-chart";
+import { LineChart } from "./tool-invocation/line-chart";
+import { InteractiveTable } from "./tool-invocation/interactive-table";
+import { DefaultToolName } from "lib/ai/tools";
 
 const prependTools: EnabledTools[] = [
   {
@@ -343,6 +351,8 @@ export function ChatBotVoice() {
                 </TooltipContent>
               </Tooltip>
 
+              <ToolSelectDropdown align="start" side="bottom" />
+
               <EnabledToolsDropdown align="start" side="bottom" tools={tools} />
 
               <DrawerTitle className="ml-auto">
@@ -594,6 +604,86 @@ function ConversationView({
                     </p>
                   );
                 } else if (isToolUIPart(part)) {
+                  const toolName = getToolName(part);
+
+                  // Render app default visualization tools
+                  if (
+                    toolName.startsWith("app_") &&
+                    part.state === "output-available"
+                  ) {
+                    const actualToolName = toolName.replace("app_", "");
+
+                    switch (actualToolName) {
+                      case DefaultToolName.CreatePieChart:
+                        return (
+                          <div key={index} className="my-4">
+                            <PieChart {...(part.input as any)} />
+                          </div>
+                        );
+                      case DefaultToolName.CreateBarChart:
+                        return (
+                          <div key={index} className="my-4">
+                            <BarChart {...(part.input as any)} />
+                          </div>
+                        );
+                      case DefaultToolName.CreateLineChart:
+                        return (
+                          <div key={index} className="my-4">
+                            <LineChart {...(part.input as any)} />
+                          </div>
+                        );
+                      case DefaultToolName.CreateTable:
+                        return (
+                          <div key={index} className="my-4">
+                            <InteractiveTable {...(part.input as any)} />
+                          </div>
+                        );
+                    }
+                  }
+
+                  // Render visualization inline
+                  if (
+                    toolName === "createDataVisualization" &&
+                    part.state === "output-available" &&
+                    (part.output as any)?.visualization
+                  ) {
+                    return (
+                      <div key={index} className="my-4">
+                        <DataVisualizationChart
+                          title={(part.output as any).visualization.title}
+                          chartType={
+                            (part.output as any).visualization.chartType
+                          }
+                          data={(part.output as any).visualization.data}
+                          options={(part.output as any).visualization.options}
+                        />
+                      </div>
+                    );
+                  }
+
+                  // Render code execution inline
+                  if (
+                    toolName === "executeCode" &&
+                    part.state === "output-available"
+                  ) {
+                    return (
+                      <div key={index} className="my-4">
+                        <CodeExecutionResult
+                          code={(part.input as any)?.code}
+                          language={(part.input as any)?.language}
+                          output={(part.output as any)?.output}
+                          error={
+                            !(part.output as any)?.success
+                              ? (part.output as any)?.error
+                              : undefined
+                          }
+                          success={(part.output as any)?.success}
+                        />
+                      </div>
+                    );
+                  }
+
+                  // Default tool rendering
                   return (
                     <ToolMessagePart
                       key={index}
@@ -619,14 +709,63 @@ function CompactMessageView({
 }: {
   messages: UIMessageWithCompleted[];
 }) {
-  const { toolParts, textPart } = useMemo(() => {
+  const {
+    toolParts,
+    textPart,
+    lastVisualization,
+    lastCodeExecution,
+    lastAppVisualization,
+  } = useMemo(() => {
     const toolParts = messages
       .filter((msg) => msg.parts.some(isToolUIPart))
       .map((msg) => msg.parts.find(isToolUIPart));
 
     const textPart = messages.findLast((msg) => msg.role === "assistant")
       ?.parts[0] as TextPart;
-    return { toolParts, textPart };
+
+    // Find last visualization and code execution
+    const lastVisualization = toolParts
+      .reverse()
+      .find(
+        (part) =>
+          part &&
+          getToolName(part) === "createDataVisualization" &&
+          part.state === "output-available" &&
+          (part.output as any)?.visualization,
+      );
+
+    const lastCodeExecution = toolParts
+      .reverse()
+      .find(
+        (part) =>
+          part &&
+          getToolName(part) === "executeCode" &&
+          part.state === "output-available",
+      );
+
+    // Find last app default visualization tool
+    const lastAppVisualization = toolParts
+      .reverse()
+      .find(
+        (part) =>
+          part &&
+          getToolName(part).startsWith("app_") &&
+          part.state === "output-available" &&
+          [
+            `app_${DefaultToolName.CreatePieChart}`,
+            `app_${DefaultToolName.CreateBarChart}`,
+            `app_${DefaultToolName.CreateLineChart}`,
+            `app_${DefaultToolName.CreateTable}`,
+          ].includes(getToolName(part)),
+      );
+
+    return {
+      toolParts,
+      textPart,
+      lastVisualization,
+      lastCodeExecution,
+      lastAppVisualization,
+    };
   }, [messages]);
 
   return (
@@ -658,33 +797,66 @@ function CompactMessageView({
               </DialogTrigger>
               <DialogContent className="z-50 md:max-w-2xl! max-h-[80vh] overflow-y-auto p-8">
                 <DialogTitle>{getToolName(toolPart)}</DialogTitle>
-                <div className="flex flex-row gap-4 text-sm ">
-                  <div className="w-1/2 min-w-0 flex flex-col">
-                    <div className="flex items-center gap-2 mb-2 pt-2 pb-1 z-10">
-                      <h5 className="text-muted-foreground text-sm font-medium">
-                        Inputs
-                      </h5>
+                {getToolName(toolPart) === "executeCode" ? (
+                  <CodeExecutionResult
+                    code={(toolPart.input as any)?.code}
+                    language={(toolPart.input as any)?.language}
+                    output={
+                      toolPart.state === "output-available"
+                        ? (toolPart.output as any)?.output
+                        : undefined
+                    }
+                    error={
+                      toolPart.state === "output-error"
+                        ? toolPart.errorText
+                        : toolPart.state === "output-available" &&
+                            !(toolPart.output as any)?.success
+                          ? (toolPart.output as any)?.error
+                          : undefined
+                    }
+                    success={
+                      toolPart.state === "output-available" &&
+                      (toolPart.output as any)?.success
+                    }
+                  />
+                ) : getToolName(toolPart) === "createDataVisualization" &&
+                  toolPart.state === "output-available" &&
+                  (toolPart.output as any)?.visualization ? (
+                  <DataVisualizationChart
+                    title={(toolPart.output as any).visualization.title}
+                    chartType={(toolPart.output as any).visualization.chartType}
+                    data={(toolPart.output as any).visualization.data}
+                    options={(toolPart.output as any).visualization.options}
+                  />
+                ) : (
+                  <div className="flex flex-row gap-4 text-sm ">
+                    <div className="w-1/2 min-w-0 flex flex-col">
+                      <div className="flex items-center gap-2 mb-2 pt-2 pb-1 z-10">
+                        <h5 className="text-muted-foreground text-sm font-medium">
+                          Inputs
+                        </h5>
+                      </div>
+                      <JsonView data={toolPart.input} />
                     </div>
-                    <JsonView data={toolPart.input} />
-                  </div>
 
-                  <div className="w-1/2 min-w-0 pl-4 flex flex-col">
-                    <div className="flex items-center gap-2 mb-4 pt-2 pb-1  z-10">
-                      <h5 className="text-muted-foreground text-sm font-medium">
-                        Outputs
-                      </h5>
+                    <div className="w-1/2 min-w-0 pl-4 flex flex-col">
+                      <div className="flex items-center gap-2 mb-4 pt-2 pb-1  z-10">
+                        <h5 className="text-muted-foreground text-sm font-medium">
+                          Outputs
+                        </h5>
+                      </div>
+                      <JsonView
+                        data={
+                          toolPart.state === "output-available"
+                            ? toolPart.output
+                            : toolPart.state == "output-error"
+                              ? toolPart.errorText
+                              : {}
+                        }
+                      />
                     </div>
-                    <JsonView
-                      data={
-                        toolPart.state === "output-available"
-                          ? toolPart.output
-                          : toolPart.state == "output-error"
-                            ? toolPart.errorText
-                            : {}
-                      }
-                    />
                   </div>
-                </div>
+                )}
               </DialogContent>
             </Dialog>
           );
@@ -692,8 +864,77 @@ function CompactMessageView({
       </div>
 
       {/* Current Message - Prominent */}
-      {textPart && (
-        <div className="w-full mx-auto h-full max-h-[80vh] overflow-y-auto px-4 lg:max-w-4xl flex-1 flex items-center">
+      <div className="w-full mx-auto h-full max-h-[80vh] overflow-y-auto px-4 lg:max-w-4xl flex-1 flex flex-col items-center justify-center gap-6">
+        {/* App Default Visualization */}
+        {lastAppVisualization &&
+          (() => {
+            const toolName = getToolName(lastAppVisualization).replace(
+              "app_",
+              "",
+            );
+            switch (toolName) {
+              case DefaultToolName.CreatePieChart:
+                return (
+                  <div className="w-full animate-in slide-in-from-bottom-4 fade-in duration-1000">
+                    <PieChart {...(lastAppVisualization.input as any)} />
+                  </div>
+                );
+              case DefaultToolName.CreateBarChart:
+                return (
+                  <div className="w-full animate-in slide-in-from-bottom-4 fade-in duration-1000">
+                    <BarChart {...(lastAppVisualization.input as any)} />
+                  </div>
+                );
+              case DefaultToolName.CreateLineChart:
+                return (
+                  <div className="w-full animate-in slide-in-from-bottom-4 fade-in duration-1000">
+                    <LineChart {...(lastAppVisualization.input as any)} />
+                  </div>
+                );
+              case DefaultToolName.CreateTable:
+                return (
+                  <div className="w-full animate-in slide-in-from-bottom-4 fade-in duration-1000">
+                    <InteractiveTable
+                      {...(lastAppVisualization.input as any)}
+                    />
+                  </div>
+                );
+            }
+          })()}
+
+        {/* Visualization */}
+        {lastVisualization && (
+          <div className="w-full animate-in slide-in-from-bottom-4 fade-in duration-1000">
+            <DataVisualizationChart
+              title={(lastVisualization.output as any).visualization.title}
+              chartType={
+                (lastVisualization.output as any).visualization.chartType
+              }
+              data={(lastVisualization.output as any).visualization.data}
+              options={(lastVisualization.output as any).visualization.options}
+            />
+          </div>
+        )}
+
+        {/* Code Execution */}
+        {lastCodeExecution && (
+          <div className="w-full animate-in slide-in-from-bottom-4 fade-in duration-1000">
+            <CodeExecutionResult
+              code={(lastCodeExecution.input as any)?.code}
+              language={(lastCodeExecution.input as any)?.language}
+              output={(lastCodeExecution.output as any)?.output}
+              error={
+                !(lastCodeExecution.output as any)?.success
+                  ? (lastCodeExecution.output as any)?.error
+                  : undefined
+              }
+              success={(lastCodeExecution.output as any)?.success}
+            />
+          </div>
+        )}
+
+        {/* Text Message */}
+        {textPart && (
           <div className="animate-in fade-in-50 duration-1000">
             <p className="text-2xl md:text-3xl lg:text-4xl font-semibold leading-tight tracking-wide">
               {textPart.text?.split(" ").map((word, wordIndex) => (
@@ -706,8 +947,8 @@ function CompactMessageView({
               ))}
             </p>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }

@@ -17,6 +17,8 @@ import {
   rememberAgentAction,
   rememberMcpServerCustomizationsAction,
 } from "../actions";
+import { APP_DEFAULT_TOOL_KIT } from "lib/ai/tools/tool-kit";
+import { Tool } from "ai";
 import globalLogger from "lib/logger";
 import { colorize } from "consola/utils";
 import { getUserPreferences } from "lib/user/server";
@@ -83,6 +85,16 @@ export async function POST(request: NextRequest) {
       },
     );
 
+    // Add APP_DEFAULT_TOOL_KIT tools
+    const appDefaultTools: any[] = [];
+    Object.entries(APP_DEFAULT_TOOL_KIT).forEach(([_category, tools]) => {
+      Object.entries(tools).forEach(([toolName, tool]) => {
+        appDefaultTools.push(
+          vercelAIToolToOpenAITool(tool as any, `app_${toolName}`),
+        );
+      });
+    });
+
     const systemPrompt = mergeSystemPrompt(
       buildSpeechSystemPrompt(
         session.user,
@@ -92,7 +104,11 @@ export async function POST(request: NextRequest) {
       buildMcpServerCustomizationsSystemPrompt(mcpServerCustomizations),
     );
 
-    const bindingTools = [...openAITools, ...DEFAULT_VOICE_TOOLS];
+    const bindingTools = [
+      ...openAITools,
+      ...appDefaultTools,
+      ...DEFAULT_VOICE_TOOLS,
+    ];
 
     const r = await fetch("https://api.openai.com/v1/realtime/sessions", {
       method: "POST",
@@ -102,7 +118,7 @@ export async function POST(request: NextRequest) {
       },
 
       body: JSON.stringify({
-        model: "gpt-4o-realtime-preview",
+        model: "gpt-4o-realtime-preview-2024-12-17",
         voice: voice || "alloy",
         input_audio_transcription: {
           model: "whisper-1",

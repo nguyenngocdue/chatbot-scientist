@@ -4,7 +4,7 @@ services:
       context: ..
       dockerfile: ./docker/Dockerfile
     ports:
-      - '3000:3000'
+      - "3000:3000"
     environment:
       - NO_HTTPS=1
     env_file:
@@ -16,10 +16,17 @@ services:
       - better-chatbot-networks
     depends_on:
       - postgres
+      - redis
     restart: unless-stopped
 
   postgres:
     image: postgres:17
+    ports:
+      - "5432:5432"
+    environment:
+      - POSTGRES_DB=better_chatbot
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
     env_file:
       - .env
     networks:
@@ -28,8 +35,20 @@ services:
       - postgres_data:/var/lib/postgresql/data
     restart: unless-stopped
 
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    networks:
+      - better-chatbot-networks
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+
 volumes:
   postgres_data:
+  redis_data:
 
 networks:
   better-chatbot-networks:

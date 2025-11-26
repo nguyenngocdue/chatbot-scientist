@@ -87,6 +87,10 @@ const loadXLSX = async () => {
 export function InteractiveTable(props: InteractiveTableProps) {
   const { title, data, columns, description } = props;
 
+  // Validate and provide defaults
+  const safeColumns = columns || [];
+  const safeData = data || [];
+
   // Fixed settings for simplicity
   const pageSize = 20;
   const searchable = true;
@@ -99,8 +103,11 @@ export function InteractiveTable(props: InteractiveTableProps) {
 
   const [currentPage, setCurrentPage] = useState(1);
   const [visibleColumns, setVisibleColumns] = useState<Set<string>>(
-    new Set(columns.map((col) => col.key)),
+    new Set(safeColumns.map((col) => col.key)),
   );
+
+  // Remove early return, compute empty flag for rendering
+  const isEmpty = safeData.length === 0 || safeColumns.length === 0;
 
   // Helper function to format cell values based on column type
   const formatCellValue = (value: any, columnType: string = "string") => {
@@ -142,7 +149,7 @@ export function InteractiveTable(props: InteractiveTableProps) {
 
   // Filter and sort data
   const processedData = useMemo(() => {
-    let filtered = [...data];
+    let filtered = [...safeData];
 
     // Apply global search
     if (searchTerm && searchable) {
@@ -158,7 +165,7 @@ export function InteractiveTable(props: InteractiveTableProps) {
       filtered.sort((a, b) => {
         const aValue = a[sortColumn];
         const bValue = b[sortColumn];
-        const column = columns.find((col) => col.key === sortColumn);
+        const column = safeColumns.find((col) => col.key === sortColumn);
         const columnType = column?.type || "string";
 
         let comparison = 0;
@@ -185,7 +192,7 @@ export function InteractiveTable(props: InteractiveTableProps) {
     }
 
     return filtered;
-  }, [data, searchTerm, sortColumn, sortDirection]);
+  }, [safeData, safeColumns, searchTerm, sortColumn, sortDirection]);
 
   // Pagination
   const totalPages =
@@ -304,7 +311,7 @@ export function InteractiveTable(props: InteractiveTableProps) {
     }
   };
 
-  const visibleColumnsArray = columns.filter((col) =>
+  const visibleColumnsArray = safeColumns.filter((col) =>
     visibleColumns.has(col.key),
   );
 
@@ -345,7 +352,7 @@ export function InteractiveTable(props: InteractiveTableProps) {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent>
-                {columns.map((column) => (
+                {safeColumns.map((column) => (
                   <DropdownMenuCheckboxItem
                     key={column.key}
                     checked={visibleColumns.has(column.key)}
@@ -395,131 +402,140 @@ export function InteractiveTable(props: InteractiveTableProps) {
         </CardHeader>
 
         <CardContent className="px-0 relative">
-          <Table>
-            <TableHeader className="bg-secondary border-t">
-              <TableRow>
-                {visibleColumnsArray.map((column, index) => {
-                  return (
-                    <TableHead
-                      key={column.key}
-                      className={`relative select-none ${index === 0 ? "pl-6" : index === visibleColumnsArray.length - 1 ? "pr-6" : ""} ${
-                        column.type === "number" ||
-                        column.type === "date" ||
-                        column.type === "boolean"
-                          ? "text-center"
-                          : ""
-                      }`}
-                    >
-                      {/* Column header with sorting */}
-                      <div
-                        className={`flex items-center gap-2 cursor-pointer ${
-                          column.type === "number" || column.type === "date"
-                            ? "justify-center"
-                            : ""
-                        }`}
-                        onClick={() => handleSort(column.key)}
-                      >
-                        <span className="hover:text-primary">
-                          {column.label}
-                        </span>
-
-                        <ArrowDownUp
-                          className={`h-3 w-3 ${
-                            sortColumn === column.key
-                              ? ""
-                              : "text-muted-foreground/30"
-                          }`}
-                        />
-                      </div>
-                    </TableHead>
-                  );
-                })}
-              </TableRow>
-            </TableHeader>
-
-            <TableBody className="min-h-[24rem]">
-              {paginatedData.length === 0 ? (
-                <TableRow>
-                  <TableCell
-                    colSpan={visibleColumnsArray.length}
-                    className="text-center h-48"
-                  >
-                    No data found
-                  </TableCell>
-                </TableRow>
-              ) : (
-                paginatedData.map((row, index) => {
-                  return (
-                    <TableRow key={index} className={`border-b!`}>
-                      {visibleColumnsArray.map((column, index) => (
-                        <TableCell
+          {isEmpty ? (
+            <div className="text-center py-8 text-muted-foreground">
+              No data available
+            </div>
+          ) : (
+            <>
+              <Table>
+                <TableHeader className="bg-secondary border-t">
+                  <TableRow>
+                    {visibleColumnsArray.map((column, index) => {
+                      return (
+                        <TableHead
                           key={column.key}
-                          className={`py-3 ${index === 0 ? "pl-6" : index === visibleColumnsArray.length - 1 ? "pr-6" : ""} ${
-                            column.type === "number" || column.type === "date"
+                          className={`relative select-none ${index === 0 ? "pl-6" : index === visibleColumnsArray.length - 1 ? "pr-6" : ""} ${
+                            column.type === "number" ||
+                            column.type === "date" ||
+                            column.type === "boolean"
                               ? "text-center"
-                              : column.type == "boolean"
-                                ? "flex items-center justify-center"
-                                : ""
+                              : ""
                           }`}
                         >
-                          {column.type == "boolean" ? (
-                            <>
-                              <Checkbox checked={row[column.key]} />
-                            </>
-                          ) : searchTerm && searchable ? (
-                            highlightText(
-                              formatCellValue(row[column.key], column.type),
-                              searchTerm,
-                            )
-                          ) : (
-                            formatCellValue(row[column.key], column.type)
-                          )}
-                        </TableCell>
-                      ))}
+                          {/* Column header with sorting */}
+                          <div
+                            className={`flex items-center gap-2 cursor-pointer ${
+                              column.type === "number" || column.type === "date"
+                                ? "justify-center"
+                                : ""
+                            }`}
+                            onClick={() => handleSort(column.key)}
+                          >
+                            <span className="hover:text-primary">
+                              {column.label}
+                            </span>
+
+                            <ArrowDownUp
+                              className={`h-3 w-3 ${
+                                sortColumn === column.key
+                                  ? ""
+                                  : "text-muted-foreground/30"
+                              }`}
+                            />
+                          </div>
+                        </TableHead>
+                      );
+                    })}
+                  </TableRow>
+                </TableHeader>
+
+                <TableBody className="min-h-[24rem]">
+                  {paginatedData.length === 0 ? (
+                    <TableRow>
+                      <TableCell
+                        colSpan={visibleColumnsArray.length}
+                        className="text-center h-48"
+                      >
+                        No data found
+                      </TableCell>
                     </TableRow>
-                  );
-                })
-              )}
-            </TableBody>
-          </Table>
+                  ) : (
+                    paginatedData.map((row, index) => {
+                      return (
+                        <TableRow key={index} className={`border-b!`}>
+                          {visibleColumnsArray.map((column, index) => (
+                            <TableCell
+                              key={column.key}
+                              className={`py-3 ${index === 0 ? "pl-6" : index === visibleColumnsArray.length - 1 ? "pr-6" : ""} ${
+                                column.type === "number" ||
+                                column.type === "date"
+                                  ? "text-center"
+                                  : column.type == "boolean"
+                                    ? "flex items-center justify-center"
+                                    : ""
+                              }`}
+                            >
+                              {column.type == "boolean" ? (
+                                <>
+                                  <Checkbox checked={row[column.key]} />
+                                </>
+                              ) : searchTerm && searchable ? (
+                                highlightText(
+                                  formatCellValue(row[column.key], column.type),
+                                  searchTerm,
+                                )
+                              ) : (
+                                formatCellValue(row[column.key], column.type)
+                              )}
+                            </TableCell>
+                          ))}
+                        </TableRow>
+                      );
+                    })
+                  )}
+                </TableBody>
+              </Table>
 
-          {/* Pagination */}
-          <div className="flex items-center justify-between pt-4 px-6">
-            <div className="text-xs text-muted-foreground">
-              Total rows: {data.length}
-            </div>
-            {pageSize > 0 && totalPages > 1 && (
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() =>
-                    setCurrentPage((prev) => Math.max(1, prev - 1))
-                  }
-                  disabled={currentPage === 1}
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                  Previous
-                </Button>
+              {/* Pagination */}
+              <div className="flex items-center justify-between pt-4 px-6">
+                <div className="text-sm text-muted-foreground">
+                  Total rows: {safeData.length}
+                </div>
+                {pageSize > 0 && totalPages > 1 && (
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() =>
+                        setCurrentPage((prev) => Math.max(1, prev - 1))
+                      }
+                      disabled={currentPage === 1}
+                    >
+                      <ChevronLeft className="h-4 w-4" />
+                      Previous
+                    </Button>
 
-                <span className="text-sm px-2">
-                  Page {currentPage} of {totalPages}
-                </span>
+                    <span className="text-sm px-2">
+                      Page {currentPage} of {totalPages}
+                    </span>
 
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() =>
-                    setCurrentPage((prev) => Math.min(totalPages, prev + 1))
-                  }
-                  disabled={currentPage === totalPages}
-                >
-                  Next
-                  <ChevronRight className="h-4 w-4" />
-                </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() =>
+                        setCurrentPage((prev) => Math.min(totalPages, prev + 1))
+                      }
+                      disabled={currentPage === totalPages}
+                    >
+                      Next
+                      <ChevronRight className="h-4 w-4" />
+                    </Button>
+                  </div>
+                )}
               </div>
-            )}
-          </div>
+            </>
+          )}
         </CardContent>
       </Card>
     </div>

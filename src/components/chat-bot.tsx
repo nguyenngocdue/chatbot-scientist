@@ -240,7 +240,7 @@ export default function ChatBot({ threadId, initialMessages }: Props) {
     return false;
   }, [isLoading, messages.at(-1)]);
 
-  const particle = useMemo(() => {
+  const _particle = useMemo(() => {
     return (
       <AnimatePresence>
         {showParticles && (
@@ -356,7 +356,7 @@ export default function ChatBot({ threadId, initialMessages }: Props) {
 
   return (
     <>
-      {particle}
+      {/* {particle} */}
       <div
         className={cn(
           emptyMessage && "justify-center pb-24",
